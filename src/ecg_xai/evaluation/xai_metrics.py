@@ -1,0 +1,34 @@
+import torch
+import torch.nn as nn
+import numpy as np
+
+@torch.no_grad()
+def fidelity_drop(model: nn.Module,
+                  x: torch.Tensor,
+                  attribution: np.ndarray,
+                  target_class: int,
+                  top_ratio: float = 0.2,
+                  device: str = "cpu") -> float:
+    
+    model.eval()
+    x_dev = x.to(device)
+    orig_prob = float(torch.softmax(model(x_dev), dim=-1)[0, target_class].item())
+
+    t = x_dev.shape[-1]
+    k = max(1, int(t * top_ratio))
+    top_idx = np.argsort(attribution)[-k:]
+
+    x_masked = x_dev.clone()
+    x_masked[:, :, top_idx] = 0.0
+    masked_prob = float(torch.softmax(model(x_masked), dim=-1)[0, target_class].item())
+    return orig_prob - masked_prob
+
+def sparsity_gini(attribution: np.ndarray) -> float:
+    arr = np.abs(np.asarray(attribution), dtype=np.float64)
+    if arr.sum() <= 1e-12:
+        return 0.0
+    
+    arr = np.sort(arr)
+    n = arr.size
+    index = np.arange(1, n + 1)
+    return float((2.0 * (index * arr).sum()) / (n * arr.sum()) - (n + 1.0) / n)
