@@ -1,8 +1,10 @@
-import shap
-import numpy as np
 import matplotlib.pyplot as plt
-from typing import Callable, List, Sequence
+import numpy as np
+import shap
+
 from ecg_xai.utils.dataset_config import leads
+from typing import List, Sequence, Callable
+
 
 def extract_ecg_segment_features(
     signals: np.ndarray,
@@ -26,24 +28,24 @@ def extract_ecg_segment_features(
 
     return feats, names
 
-class ShapExplainer:
-    def __init__(self,
-                 predict_proba_from_features_fn: Callable[[np.ndarray], np.ndarray],
-                 background_feaures: np.ndarray,
-                 feature_names: Sequence[str]) -> None:
 
+class ShapExplainer:
+    def __init__(
+        self,
+        predict_proba_from_features_fn: Callable[[np.ndarray], np.ndarray],
+        background_features: np.ndarray,
+        feature_names: Sequence[str],
+    ) -> None:
         self.feature_names = list(feature_names)
-        bg = shap.sample(background_feaures, min(50, len(background_feaures)))
+        bg = shap.sample(background_features, min(50, len(background_features)))
         self.explainer = shap.KernelExplainer(predict_proba_from_features_fn, bg)
 
     def compute_values(self, features: np.ndarray, n_samples: int = 120) -> np.ndarray:
         raw_val = self.explainer.shap_values(features, nsample=n_samples, silent=True)
         if isinstance(raw_val, list):
-            vals = np.stack(raw_val, axis=-1)
+            return np.stack(raw_val, axis=-1)
+        return np.asarray(raw_val)
 
-        else: vals = np.asarray(raw_val)
-
-        return vals
 
 def plot_shap_bar_by_class(
     shap_values: np.ndarray,
@@ -51,8 +53,7 @@ def plot_shap_bar_by_class(
     class_names: Sequence[str] = ("Class 0", "Class 1"),
     max_display: int = 15,
 ) -> plt.Figure:
-
-    mean_abs = np.mean(np.abs(shap_values), axis=0)  # (F, K)
+    mean_abs = np.mean(np.abs(shap_values), axis=0)
     total = mean_abs.sum(axis=-1)
     top_idx = np.argsort(total)[::-1][:max_display][::-1]
 
@@ -74,6 +75,7 @@ def plot_shap_bar_by_class(
     fig.tight_layout()
     return fig
 
+
 def plot_shap_beeswarm(
     shap_values: np.ndarray,
     features: np.ndarray,
@@ -81,7 +83,7 @@ def plot_shap_beeswarm(
     class_idx: int = 1,
     max_display: int = 15,
 ) -> plt.Figure:
-
+    
     vals_c = shap_values[:, :, class_idx]
     exp = shap.Explanation(
         values=vals_c,

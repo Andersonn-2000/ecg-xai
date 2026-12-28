@@ -8,7 +8,8 @@ class LimeExplanation:
     segment_weights: np.ndarray
     probabilities: np.ndarray
     predicted_class: int
-    segement_bounds: List[tuple]
+    segment_bounds: List[tuple]
+
 
 class LimeECGExplainer:
     def __init__(self, num_segments: int = 16, num_samples: int = 400, seed: int = 42) -> None:
@@ -16,12 +17,14 @@ class LimeECGExplainer:
         self.num_samples = num_samples
         self.rng = np.random.default_rng(seed)
 
-    def explain(self,
-                signal: np.ndarray,
-                predict_proba_fn: Callable[[np.ndarray], np.ndarray],
-                target_class: int,
-                baseline_mode: str = "mean") -> LimeExplanation:
-
+    def explain(
+        self,
+        signal: np.ndarray,
+        predict_proba_fn: Callable[[np.ndarray], np.ndarray],
+        target_class: int,
+        baseline_mode: str = "mean",
+    ) -> LimeExplanation:
+        
         _, total_len = signal.shape
         edges = np.linspace(0, total_len, self.num_segments + 1, dtype=int)
         bounds = [(int(edges[i]), int(edges[i + 1])) for i in range(self.num_segments)]
@@ -63,12 +66,16 @@ class LimeECGExplainer:
             segment_bounds=bounds,
         )
 
-def plot_lime_explanation(exp: LimeExplanation,
-                          sampling_hz: float = 300.0,
-                          class_names: Sequence[str] = ("class 0", "class 1"),
-                          top_k: int = 8) -> plt.figure:
 
-    fig, (ax_prob, ax_feat) = plt.subplots(1, 2, figsize=(13, 4.5), gridspec_kw={"width_ratios": [1, 1.6]})
+def plot_lime_explanation(
+    exp: LimeExplanation,
+    sampling_hz: float = 400.0,
+    class_names: Sequence[str] = ("class 0", "class 1"),
+    top_k: int = 8,
+) -> plt.Figure:
+    fig, (ax_prob, ax_feat) = plt.subplots(
+        1, 2, figsize=(13, 4.5), gridspec_kw={"width_ratios": [1, 1.6]}
+    )
     y_pos = np.arange(len(class_names))
     colors = ["#2563eb" if i == 0 else "#ea580c" for i in range(len(class_names))]
     ax_prob.barh(y_pos, exp.probabilities, color=colors)
@@ -80,7 +87,7 @@ def plot_lime_explanation(exp: LimeExplanation,
 
     order = np.argsort(np.abs(exp.segment_weights))[::-1][:top_k][::-1]
     labels = [
-        f"{exp.segment_bounds[i][0]/sampling_hz:.2f}-{exp.segment_bounds[i][1]/sampling_hz:.2f}s"
+        f"{exp.segment_bounds[i][0] / sampling_hz:.2f}-{exp.segment_bounds[i][1] / sampling_hz:.2f}s"
         for i in order
     ]
     vals = exp.segment_weights[order]

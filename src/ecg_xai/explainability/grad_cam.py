@@ -18,6 +18,7 @@ def find_last_conv1d(model: nn.Module) -> nn.Module:
 
     return last_conv_layer
 
+
 class GradCAM:
     def __init__(self, model: nn.Module, target_layer: Optional[nn.Module] = None) -> None:
         self.model = model.eval()
@@ -26,14 +27,21 @@ class GradCAM:
         self._gradients: Optional[torch.Tensor] = None
         self.hooks = [
             self.target_layer.register_forward_hook(self._forward_hook),
-            self.target_layer.register_backward_hook(self._backward_hook)
+            self.target_layer.register_full_backward_hook(self._backward_hook),
         ]
 
-    def _forward_hook(self, module: nn.Module, input: torch.Tensor, output: torch.Tensor) -> None:
+    def _forward_hook(self, module: nn.Module, input: Tuple[torch.Tensor, ...], output: torch.Tensor) -> None:
         self._activations = output.detach()
 
-    def _backward_hook(self, module: nn.Module, grad_in: torch.Tensor, grad_out: torch.Tensor) -> None:
-        self._gradients = grad_out[0].detach()
+    def _backward_hook(
+        self,
+        module: nn.Module,
+        grad_input: Tuple[Optional[torch.Tensor], ...],
+        grad_output: Tuple[Optional[torch.Tensor], ...],
+    ) -> None:
+        
+        if grad_output[0] is not None:
+            self._gradients = grad_output[0].detach()
 
     def generate(
         self,
@@ -41,14 +49,21 @@ class GradCAM:
         target_class: Optional[int] = None,
         pp: bool = False,
     ) -> Tuple[np.ndarray, np.ndarray]:
+        
         self.model.zero_grad(set_to_none=True)
-        logits = self.model(x)
-        probs = torch.softmax(logits, dim=-1).detach().cpu().numpy()[0]
+        outputs = self.model(x)
 
+        if outputs.shape[-1] == 1:
+            p1 = outputs.squeeze(-1)
+            probs_t = torch.cat([1.0 - p1, p1], dim=-1)
+        else:
+            probs_t = torch.softmax(outputs, dim=-1)
+
+        probs = probs_t.detach().cpu().numpy()[0]
         if target_class is None:
-            target_class = int(torch.argmax(logits, dim=-1).item())
+            target_class = int(np.argmax(probs))
 
-        score = logits[:, target_class].sum()
+        score = probs_t[:, target_class].sum()
         score.backward()
 
         assert self._activations is not None and self._gradients is not None
@@ -76,16 +91,20 @@ class GradCAM:
         return cam_np, probs
 
     def remove_hooks(self) -> None:
-        for h in self._hooks:
+        for h in self.hooks:
             h.remove()
+        self.hooks.clear()
 
-def plot_12_lead_gradcam(signal: np.ndarray,
-                         cam: np.ndarray,
-                         sampling_hz: float = 400.0,
-                         leads: Sequence[str] = leads,
-                         title: str = "Grad-CAM (12 leads)",
-                         threshold: float = 0.5) -> plt.Figure:
 
+def plot_12_lead_gradcam(
+    signal: np.ndarray,
+    cam: np.ndarray,
+    sampling_hz: float = 400.0,
+    leads: Sequence[str] = leads,
+    title: str = "Grad-CAM (12 leads)",
+    threshold: float = 0.5,
+) -> plt.Figure:
+    
     n_leads, n_samples = signal.shape
     time = np.arange(n_samples) / sampling_hz
 
@@ -93,16 +112,22 @@ def plot_12_lead_gradcam(signal: np.ndarray,
     axes_flat = axes.ravel()
 
     high_mask = cam >= threshold
-    for id in range(min(n_leads, 12)):
-        ax = axes_flat[id]
-        ax.plot(time, signal[id], color="#111827", linewidth=0.9)
-        ax.fill_between(time, signal[id].min(), signal[id].max(), where=high_mask,
-            color="#ef4444", alpha=0.22, interpolate=True,
+    for idx in range(min(n_leads, 12)):
+        ax = axes_flat[idx]
+        ax.plot(time, signal[idx], color="#111827", linewidth=0.9)
+        ax.fill_between(
+            time,
+            signal[idx].min(),
+            signal[idx].max(),
+            where=high_mask,
+            color="#ef4444",
+            alpha=0.22,
+            interpolate=True,
         )
 
-        cam_band = signal[id].min() + cam * (signal[id].max() - signal[id].min()) * 0.25
+        cam_band = signal[idx].min() + cam * (signal[idx].max() - signal[idx].min()) * 0.25
         ax.plot(time, cam_band, color="#dc2626", linewidth=0.7, alpha=0.8)
-        ax.set_ylabel(leads[id], fontsize=9, fontweight="bold")
+        ax.set_ylabel(leads[idx], fontsize=9, fontweight="bold")
         ax.grid(True, linestyle="--", alpha=0.35)
 
     for ax in axes_flat[-2:]:
@@ -110,6 +135,5 @@ def plot_12_lead_gradcam(signal: np.ndarray,
 
     fig.suptitle(title, fontsize=13, fontweight="bold")
     fig.tight_layout(rect=[0, 0, 1, 0.96])
-
     return fig
 
