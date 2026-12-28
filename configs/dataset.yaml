@@ -1,0 +1,47 @@
+dataset:
+  train:
+    h5_path: "data/train/signals.h5"
+    parquet_path: "data/train/metadata.parquet"
+  test:
+    h5_path: "data/test/signals.h5"
+    parquet_path: "data/test/metadata.parquet"
+  signal_group: "signals"
+  id_col: "exam_id"
+  label_col: "report_doctor_class"
+  target_length: 4096
+  sampling_hz: 400
+  normalize_per_lead: true
+  canonical_leads:
+    - "I"
+    - "II"
+    - "III"
+    - "aVL"
+    - "aVF"
+    - "aVR"
+    - "V1"
+    - "V2"
+    - "V3"
+    - "V4"
+    - "V5"
+    - "V6"
+  class_names:
+    - 0
+    - 1
+  checkpoints_dir: "checkpoints"
+
+explainability:
+  lime_num_segments: 16
+  shap_num_segments: 8
+
+splits:
+  strategy: "stratified"
+  val_size: 0.15
+  seed: 42
+  kfold:
+    n_splits: 5
+    seed: 42
+
+dataloader:
+  batch_size: 32
+  num_workers: 4
+  pin_memory: false

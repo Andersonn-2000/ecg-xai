@@ -1,0 +1,31 @@
+models:
+  cnn_1d:
+    class_name: "CNN1D"
+    module: "ecg_xai.models.cnn_1d"
+    params:
+      in_channels: 12
+      dropout: 0.2
+
+  resnet_1d:
+    class_name: "ResNet1D"
+    module: "ecg_xai.models.resnet_1d"
+    params:
+      in_channels: 12
+      dropout: 0.2
+
+  cnn_bi_lstm:
+    class_name: "CNNBiLSTM"
+    module: "ecg_xai.models.cnn_bi_lstm"
+    params:
+      in_channels: 12
+      dropout: 0.2
+
+  inception_time:
+    class_name: "InceptionTime"
+    module: "ecg_xai.models.inception_time"
+    params:
+      in_channels: 12
+      dropout: 0.2
+      branch_channels: 32
+      bottleneck_channels: 32
+      kernels_size: [10, 20, 40]
