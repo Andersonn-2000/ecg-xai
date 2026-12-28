@@ -11,24 +11,27 @@ from torch.utils.data import Dataset
 from ecg_xai.utils.dataset_config import leads, normalize_lead_name
 
 @dataclass
-class ECGSample: 
+class ECGSample:
     exam_id: int
     signal: np.ndarray
     mask: np.ndarray
     label: int
-    lead_order: List[int]
+    lead_order: List[str]
+
 
 class ECGDataset(Dataset):
-    def __init__(self,
-                 h5_path: Path | str,
-                 parquet_path: Path | str,
-                 target_length: int = 4096,
-                 signal_group: str = "signals",
-                 id_col: str = "exam_id",
-                 label_col: str = "report_doctor_class",
-                 canonical_leads: Sequence[str] = leads,
-                 normalize_per_lead: bool = True,
-                 valid_exam_ids: Optional[Sequence[int]] = None) -> None:
+    def __init__(
+        self,
+        h5_path: Path | str,
+        parquet_path: Path | str,
+        target_length: int = 4096,
+        signal_group: str = "signals",
+        id_col: str = "exam_id",
+        label_col: str = "report_doctor_class",
+        canonical_leads: Sequence[str] = leads,
+        normalize_per_lead: bool = True,
+        valid_exam_ids: Optional[Sequence[int]] = None,
+    ) -> None:
         
         self.h5_path = Path(h5_path)
         self.parquet_path = Path(parquet_path)
@@ -36,9 +39,9 @@ class ECGDataset(Dataset):
         self.signal_group = signal_group
         self.id_col = id_col
         self.label_col = label_col
-        self.canonical_leads = canonical_leads
+        self.canonical_leads = tuple(canonical_leads)
         self.normalize_per_lead = normalize_per_lead
-        self._h5_file = Optional[h5py.File] = None
+        self._h5_file: Optional[h5py.File] = None
 
         df = pd.read_parquet(parquet_path)
         df = df.dropna(subset=[id_col, label_col]).copy()
@@ -46,7 +49,7 @@ class ECGDataset(Dataset):
         df[label_col] = df[label_col].astype(np.int64)
 
         if valid_exam_ids is not None:
-            allowed = set(int(x) for x in valid_exam_ids)
+            allowed = {int(x) for x in valid_exam_ids}
             df = df[df[id_col].isin(allowed)]
 
         self.records = df.reset_index(drop=True)
@@ -65,7 +68,7 @@ class ECGDataset(Dataset):
             output[:usable] = signal[:usable]
             return output
 
-        norm_map = {normalize_lead_name(l): id for id, l in enumerate(raw_leads)}
+        norm_map = {normalize_lead_name(lead): idx for idx, lead in enumerate(raw_leads)}
         for target, lead in enumerate(self.canonical_leads):
             src_id = norm_map.get(normalize_lead_name(lead))
             if src_id is not None and src_id < signal.shape[0]:
@@ -89,13 +92,13 @@ class ECGDataset(Dataset):
         padded[:, :t] = signal.astype(np.float32)
         mask[:t] = 1.0
         return padded, mask
-    
+
     def load_sample_by_exam_id(self, exam_id: int) -> ECGSample:
         h5 = self._get_h5()
 
         key = f"{self.signal_group}/{int(exam_id)}"
         if key not in h5:
-            raise KeyError(f"Objeto '{key}' não encontrado em {self.h5_path}")
+            raise KeyError(f"Objeto \x27{key}\x27 não encontrado em {self.h5_path}")
 
         ds = h5[key]
         raw = np.asarray(ds[()], dtype=np.float32)
@@ -142,13 +145,13 @@ class ECGDataset(Dataset):
     def __len__(self) -> int:
         return len(self.records)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, int]:
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
         row = self.records.iloc[idx]
         exam_id = int(row[self.id_col])
         sample = self.load_sample_by_exam_id(exam_id)
         x = torch.from_numpy(sample.signal)
-        y = int(row[self.label_col])
-        return x, torch.tensor(y, dtype=torch.long), exam_id
+        y = torch.tensor(int(row[self.label_col]), dtype=torch.long)
+        return x, y
 
     def close(self) -> None:
         if self._h5_file is not None:
