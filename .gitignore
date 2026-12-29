@@ -12,3 +12,9 @@ wheels/
 # data
 data/
 local/
+
+mlruns/
+validations/*.db
+*-wal
+*-shm
+*-journal
