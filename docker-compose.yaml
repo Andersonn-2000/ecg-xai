@@ -6,14 +6,8 @@ services:
       - "5000:5000"
     volumes:
       - ./mlruns:/mlruns
-      - ./mlflow.db:/mlflow.db
-    command: >
-      mlflow server
-      --backend-storage-uri sqlite://mlflow.db
-      --default-artifact-root /mlruns
-      --host 0.0.0.0
-      --port 5000
-    restart: unsless stopped
+    command: mlflow server --backend-store-uri sqlite:////mlruns/mlflow.db --default-artifact-root /mlruns/artifacts --host 0.0.0.0 --port 5000
+    restart: unless stopped
 
   app:
     build:
@@ -24,15 +18,18 @@ services:
       - mlflow
     environment:
       - MLFLOW_TRACKING_URI=http://mlflow:5000
-      - PYTHONPATH=app/src
+      - PYTHONPATH=/app/src:/app
+      - OMP_NUM_THREADS=4
+      - MKL_NUM_THREADS=4
     volumes:
       - ./data:/app/data:ro
-      - ./checkpoints:/app/checkpoints
+      - ./checkpoints:/app/checkpoints:ro
       - ./configs:/app/configs:ro
+      - ./validations:/app/validations
+      - ./app:/app/app
       - ./src:/app/src
       - ./scripts:/app/scripts
     ports:
       - "8501:8501"
-    # command: streamlit run app.py --server.adress=0.0.0.0 --server.port=8501 --server.handless=true
-    command: ["executable", "arg"]
-    restart: unsless stopped
+    command: streamlit run app/ui/app.py --server.address=0.0.0.0 --server.port=8501 --server.headless=true
+    restart: unless stopped
