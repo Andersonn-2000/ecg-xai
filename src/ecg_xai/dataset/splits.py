@@ -26,6 +26,7 @@ def build_stratified_train_val_splits(
     val_size: float = 0.15,
     seed: int = 42,
 ) -> Dict[str, np.ndarray]:
+    
     df = pd.read_parquet(parquet_path).dropna(subset=[id_col, label_col]).copy()
     df[id_col] = df[id_col].astype(np.int64)
     df[label_col] = df[label_col].astype(np.int64)
@@ -52,6 +53,7 @@ def build_dataloaders(
     pin_memory: bool = False,
     seed: int = 42,
 ) -> ECGDataloaders:
+    
     splits = build_stratified_train_val_splits(
         parquet_path=str(config.train_parquet_path),
         id_col=config.id_col,
@@ -110,6 +112,7 @@ def iter_kfold_dataset(
     n_splits: int = 5,
     seed: int = 42,
 ) -> Generator[Tuple[int, ECGDataset, ECGDataset], None, None]:
+    
     common_kwargs = dict(
         h5_path=config.train_h5_path,
         parquet_path=config.train_parquet_path,
