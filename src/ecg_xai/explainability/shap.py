@@ -1,9 +1,10 @@
-import matplotlib.pyplot as plt
-import numpy as np
 import shap
+import numpy as np
+import matplotlib.pyplot as plt
 
 from ecg_xai.utils.dataset_config import leads
 from typing import List, Sequence, Callable
+from pathlib import Path
 
 
 def extract_ecg_segment_features(
@@ -82,15 +83,32 @@ def plot_shap_beeswarm(
     feature_names: Sequence[str],
     class_idx: int = 1,
     max_display: int = 15,
+    save_path: Path | str | None = None,
 ) -> plt.Figure:
-    
-    vals_c = shap_values[:, :, class_idx]
-    exp = shap.Explanation(
-        values=vals_c,
-        data=features,
-        feature_names=list(feature_names),
-    )
-    fig = plt.figure(figsize=(10, 6))
+    sv = np.asarray(shap_values)
+    fv = np.asarray(features)
+    names = list(feature_names)
+
+    if sv.ndim == 3:
+        vals_c = sv[:, :, class_idx]
+    elif sv.ndim == 2:
+        vals_c = sv
+    else:
+        raise ValueError(f"shap_values inválido: shape={sv.shape}")
+
+    if fv.shape != vals_c.shape:
+        raise ValueError(f"features shape {fv.shape} != values shape {vals_c.shape}")
+    if len(names) != vals_c.shape[1]:
+        raise ValueError(f"feature_names ({len(names)}) != n_features ({vals_c.shape[1]})")
+
+    exp = shap.Explanation(values=vals_c, data=fv, feature_names=names)
+    plt.figure(figsize=(10, 6))
     shap.plots.beeswarm(exp, max_display=max_display, show=False)
+    fig = plt.gcf()
     fig.tight_layout()
+
+    if save_path is not None:
+        out = Path(save_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(out, dpi=180, bbox_inches="tight")
     return fig
