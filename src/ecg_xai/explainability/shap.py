@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from ecg_xai.utils.dataset_config import leads
-from typing import List, Sequence, Callable
+from typing import List, Sequence, Callable, Optional
 from pathlib import Path
 
 
@@ -111,4 +111,65 @@ def plot_shap_beeswarm(
         out = Path(save_path)
         out.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(out, dpi=180, bbox_inches="tight")
+    return fig
+
+def plot_shap_force(
+    shap_values: np.ndarray,
+    features: np.ndarray,
+    feature_names: Sequence[str],
+    *,
+    base_value: float = 0.0,
+    class_idx: int = 1,
+    sample_idx: int = 0,
+    max_display: int = 10,
+    save_path: Optional[Path | str] = None,
+) -> plt.Figure:
+    """Gera o SHAP force plot estático (matplotlib=True) para um exame específico."""
+    sv = np.asarray(shap_values, dtype=np.float64)
+    fv = np.asarray(features, dtype=np.float64)
+    names = list(feature_names)
+
+    if sv.ndim == 3:
+        if sample_idx >= sv.shape[0] or class_idx >= sv.shape[2]:
+            raise IndexError(
+                f"Índices fora do intervalo para shap_values shape={sv.shape}: "
+                f"sample_idx={sample_idx}, class_idx={class_idx}"
+            )
+        vals_1d = sv[sample_idx, :, class_idx]
+    elif sv.ndim == 2:
+        if sample_idx >= sv.shape[0]:
+            raise IndexError(f"sample_idx={sample_idx} fora do shape={sv.shape}")
+        vals_1d = sv[sample_idx, :]
+    else:
+        raise ValueError(f"shap_values deve ter 2 ou 3 dimensões, recebido shape={sv.shape}")
+
+    if fv.ndim == 2:
+        feats_1d = fv[sample_idx, :]
+    elif fv.ndim == 1:
+        feats_1d = fv
+    else:
+        raise ValueError(f"features deve ter 1 ou 2 dimensões, recebido shape={fv.shape}")
+
+    if feats_1d.shape != vals_1d.shape:
+        raise ValueError(f"features shape {feats_1d.shape} != values shape {vals_1d.shape}")
+    if len(names) != vals_1d.shape[0]:
+        raise ValueError(f"len(feature_names)={len(names)} != n_features={vals_1d.shape[0]}")
+
+    if len(vals_1d) > max_display:
+        order = np.argsort(np.abs(vals_1d))[::-1][:max_display]
+        vals_1d = vals_1d[order]
+        feats_1d = feats_1d[order]
+        names = [names[i] for i in order]
+
+    shap.force_plot(float(base_value), vals_1d, np.round(feats_1d, 4), feature_names=names,
+        matplotlib=True, show=False)
+    
+    fig = plt.gcf()
+    fig.tight_layout()
+
+    if save_path is not None:
+        out = Path(save_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(out, dpi=180, bbox_inches="tight")
+        
     return fig
