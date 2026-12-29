@@ -2,11 +2,10 @@ import sys
 import streamlit as st
 from pathlib import Path
 
-_app_dir = Path(__file__).resolve().parent.parent
-_root_dir = _app_dir.parent
+_root_dir = Path(__file__).resolve().parent.parent
 _src_dir = _root_dir / "src"
 
-for _p in (str(_app_dir), str(_src_dir)):
+for _p in (str(_root_dir), str(_src_dir)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
