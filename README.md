@@ -1,163 +1,136 @@
-# ECG XAI — Classificação e Explicabilidade de Sinais de ECG 12 Derivações
+# ECG-XAI
 
-Desenvolvido como Trabalho de Conclusão de Curso em Engenharia da Computação na Universidade Federal do Ceará, este projeto contém um pipeline modular para **classificação binária de sinais de ECG de 12 derivações** com suporte a:
-- **4 arquiteturas 1D**: `CNN1D`, `ResNet1D`, `CNNBiLSTM` e `InceptionTime`
-- **Explicabilidade (XAI)**: `Grad-CAM` / `Grad-CAM++`, `LIME` e `SHAP`
-- **Avaliação**: relatório de classificação, matriz de confusão e métricas de XAI (`fidelity_drop` e `sparsity_gini`)
-- **Rastreamento de experimentos**: integração com **MLflow**
-- **Ambiente reprodutível**: **Docker** e **Docker Compose**
+Classificação binária de ECG de 12 derivações com PyTorch, explicabilidade (Grad-CAM, LIME e SHAP) e validação clínica das explicações. A interface é feita em Streamlit e há um servidor MLflow para rastreamento de experimentos.
 
----
+## Estrutura do projeto
 
-## Estrutura do Projeto
-
-```text
+```
 .
+├── app/ui/
+│   ├── app.py                 # interface Streamlit (validação clínica)
+│   ├── ui_cohort.py           # análise global (beeswarm)
+│   ├── ui_loaders.py          # carregamento de configurações, dados e modelos
+│   ├── ui_runner.py           # explicações e relevância por derivação
+│   └── ui_validation.py       # validação por exame
 ├── configs/
-│   ├── dataset.yaml          # Caminhos, pré-processamento, splits e dataloader
-│   └── models.yaml           # Especificações e hiperparâmetros dos modelos
-├── data/
-│   ├── train/
-│   │   ├── signals.h5        # Sinais de treino (grupo "signals")
-│   │   └── metadata.parquet  # Metadados e rótulos de treino
-│   └── test/
-│       ├── signals.h5        # Sinais de teste (grupo "signals")
-│       └── metadata.parquet  # Metadados e rótulos de teste
-├── checkpoints/              # Pesos (.pt), relatórios e matrizes de confusão
+│   ├── dataset.yaml           # dados, divisão e DataLoader
+│   └── models.yaml            # modelos e hiperparâmetros
 ├── scripts/
-│   └── run_experiments.py    # Orquestrador CLI com suporte a holdout, kfold e MLflow
-├── src/
-│   └── ecg_xai/
-│       ├── dataset/          # ECGDataset e construção de splits/dataloaders
-│       ├── models/           # cnn_1d, resnet_1d, cnn_bi_lstm, inception_time
-│       ├── training/         # Loop de treino e validação (TrainModel)
-│       ├── evaluation/       # Métricas dos modelos e métricas de XAI
-│       ├── explainability/   # Grad-CAM, LIME e SHAP
-│       └── utils/            # Carregamento de config, seed e DatasetConfig
+│   └── run_experiment.py      # treinamento e avaliação
+├── src/ecg_xai/
+│   ├── dataset/               # leitura, pré-processamento e divisão dos dados
+│   ├── models/                # CNN1D, CNNBiLSTM, ResNet1D, InceptionTime
+│   ├── training/              # laço de treinamento
+│   ├── evaluation/            # métricas dos modelos e das explicações
+│   ├── explainability/        # Grad-CAM, LIME e SHAP
+│   └── utils/                 # configuração e banco de validações (SQLite)
+├── data/                      # dados de entrada (HDF5 e Parquet)
+├── checkpoints/               # pesos dos modelos
+├── validations/               # banco de validações e exportações
+├── mlruns/                    # banco e artefatos do MLflow
 ├── Dockerfile
-├── docker-compose.yml
-├── .dockerignore
-└── README.md
+├── docker-compose.yaml
+├── pyproject.toml
+└── uv.lock                    # opcional
 ```
 
----
+## Preparação
 
-## Especificações do Dataset
+**Dados.** Para treino e teste, são necessários:
 
-Configurado em `configs/dataset.yaml`:
+- um arquivo Parquet com as colunas `exam_id` e `report_doctor_class` (0 ou 1);
+- um arquivo HDF5 com um sinal por exame em `signals/<exam_id>`, no formato `(12, amostras)`.
 
-- **Fontes separadas**: `data/train/` (dividido internamente em treino e validação) e `data/test/` (avaliação final)
-- **Grupo HDF5**: `signals`
-- **Colunas do Parquet**: `exam_id` (identificador) e `report_doctor_class` (rótulo binário `0` ou `1`)
-- **Comprimento do tensor (`target_length`)**: `4096` amostras por derivação
-- **Taxa de amostragem (`sampling_hz`)**: `400` Hz (equivalente a `10,24 s` para `4096` amostras)
-- **Normalização**: por derivação e por exame (`normalize_per_lead: true`)
-- **Derivações canônicas**: `I`, `II`, `III`, `aVL`, `aVF`, `aVR`, `V1`, `V2`, `V3`, `V4`, `V5`, `V6`
-- **Splits**:
-  - `holdout`: `val_size: 0.15` (estratificado a partir de `data/train/`)
-  - `kfold`: `n_splits: 5` (estratificado a partir de `data/train/`)
-- **DataLoader**: `batch_size: 32`, `num_workers: 4`, `pin_memory: false`
+**Caminhos esperados** (definidos em `configs/dataset.yaml`):
 
----
-
-## Como Executar
-
-### Opção 1 — Via Docker Compose (com MLflow)
-
-1. **Subir os containers (servidor MLflow + ambiente do projeto):**
-   ```bash
-   docker compose up -d --build
-   ```
-   A interface do MLflow estará disponível em `http://localhost:5000`.
-
-2. **Executar um modelo específico em modo `holdout`:**
-   ```bash
-   docker compose exec app python scripts/run_experiments.py \
-     --model resnet_1d \
-     --mode holdout \
-     --epochs 30 \
-     --lr 1e-3 \
-     --weight-decay 1e-4 \
-     --device cpu
-   ```
-
-3. **Executar todos os modelos em sequência (`--model all`):**
-   ```bash
-   docker compose exec app python scripts/run_experiments.py \
-     --model all \
-     --mode holdout \
-     --epochs 30 \
-     --device cpu
-   ```
-
-4. **Executar validação cruzada (`kfold`):**
-   ```bash
-   docker compose exec app python scripts/run_experiments.py \
-     --model inception_time \
-     --mode kfold \
-     --epochs 30 \
-     --device cpu
-   ```
-
-5. **Encerrar os serviços (mantendo `mlruns/`, `mlflow.db` e `checkpoints/`):**
-   ```bash
-   docker compose down
-   ```
-
-### Opção 2 — Execução Local (com `uv`)
-
-1. **Instalar dependências** e garantir que `PYTHONPATH=src` esteja definido:
-   ```bash
-   export PYTHONPATH=src
-   ```
-
-2. **Rodar experimento apontando para um servidor MLflow local (opcional):**
-   ```bash
-   uv run python scripts/run_experiments.py \
-     --model resnet_1d \
-     --mode holdout \
-     --epochs 30 \
-     --tracking-uri http://localhost:5000 \
-     --device cpu
-   ```
-
----
-
-## Saídas Geradas
-
-Por padrão, os artefatos são salvos em `checkpoints/<modelo>/` e enviados ao MLflow:
-
-- **Holdout:**
-  - `best_model.pt`
-  - `classification_report.txt`
-  - `confusion_matrix.png`
-- **K-Fold:**
-  - `fold_{k}_best_model.pt`
-  - `fold_{k}_classification_report.txt`
-  - `fold_{k}_confusion_matrix.png`
-
----
-
-## Explicabilidade (XAI)
-
-Os módulos em `src/ecg_xai/explainability/` podem ser usados após o carregamento dos pesos `.pt`:
-- **Grad-CAM / Grad-CAM++** (`grad_cam.py`): gera mapas de ativação 1D sobre as 12 derivações.
-- **LIME** (`lime.py`): estima a importância de segmentos temporais via perturbação.
-- **SHAP** (`shap.py`): calcula valores SHAP sobre atributos RMS extraídos por janela temporal.
-- **Métricas XAI** (`evaluation/xai_metrics.py`): `fidelity_drop` e `sparsity_gini`.
-
----
-
-## Interface Web (Streamlit)
-
-Quando o `app.py` estiver pronto, descomente o comando do Streamlit no `docker-compose.yml`:
-```yaml
-command: streamlit run app.py --server.address=0.0.0.0 --server.port=8501 --server.headless=true
 ```
-Em seguida, reinicie o serviço:
+data/
+├── train/
+│   ├── signals.h5
+│   └── metadata.parquet
+└── test/
+    ├── signals.h5
+    └── metadata.parquet
+```
+
+## Execução com Docker
+
+Requer Docker com o plugin Compose. Execute os comandos na raiz do projeto.
+
 ```bash
-docker compose up -d app
+docker compose up -d --build
 ```
-A interface ficará acessível em `http://localhost:8501`.
 
----
+| Serviço | Endereço |
+|---|---|
+| Interface Streamlit | http://localhost:8501 |
+| MLflow | http://localhost:5000 |
+
+Treinamento e avaliação:
+
+```bash
+docker compose run --rm app python scripts/run_experiment.py --model cnn_1d
+docker compose run --rm app python scripts/run_experiment.py --model resnet_1d --mode kfold --epochs 20
+```
+
+Comandos úteis:
+
+```bash
+docker compose logs -f app     # acompanhar os logs
+docker compose down            # encerrar os serviços
+```
+
+## Execução local (sem Docker)
+
+Requer Python 3.14 e [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+uv run python scripts/run_experiment.py --model cnn_1d
+uv run streamlit run app/ui/app.py
+```
+
+Sem `--tracking-uri` ou `MLFLOW_TRACKING_URI`, o MLflow grava em um banco local. Para visualizar os resultados:
+
+```bash
+uv run mlflow server --backend-store-uri sqlite:///mlflow.db --port 5000
+```
+
+## Uso da interface
+
+1. Treine um modelo. A interface procura os pesos em `checkpoints/<modelo>/best_model.pt`.
+2. Na barra lateral, informe sua identificação e escolha o conjunto, o modelo e o método XAI.
+3. Valide os exames e use **Exportar Parquet** para gravar os resultados em `validations/exports/`.
+
+Os treinos com `--mode kfold` geram `fold_<n>_best_model.pt`. Para usar um deles, altere o campo **Checkpoint (.pt)**.
+
+### Como as derivações são apontadas
+
+A interface marca até três derivações com nota a partir de 0,4 (a maior nota vale 1).
+
+| Método | Nota por derivação |
+|---|---|
+| `grad_cam` | \|gradiente × entrada\| ponderado pelo mapa Grad-CAM++ |
+| `lime` | não há: o método avalia intervalos de tempo em todas as derivações juntas |
+| `shap` | média dos valores SHAP absolutos das janelas de cada derivação |
+
+No SHAP, a seleção padrão da biblioteca mantém poucas características por classe, portanto várias derivações podem aparecer com nota zero. Em CPU, o cálculo por exame e a análise da coorte podem demorar.
+
+## Opções do experimento
+
+| Opção | Padrão | Descrição |
+|---|---|---|
+| `--model` | obrigatório | `cnn_1d`, `resnet_1d`, `cnn_bi_lstm` ou `inception_time` |
+| `--mode` | `holdout` | `holdout` ou `kfold` |
+| `--epochs` | 40 | Número de épocas |
+| `--lr` | 0.001 | Taxa de aprendizado |
+| `--weight-decay` | 0.0001 | Decaimento de pesos |
+| `--threshold` | 0.5 | Limiar de decisão na avaliação de teste |
+| `--device` | automático | `cpu` ou `cuda` |
+| `--output-dir` | `checkpoints/<modelo>` | Pasta de saída |
+| `--dataset-config` | `configs/dataset.yaml` | Configuração do dataset |
+| `--models-config` | `configs/models.yaml` | Configuração dos modelos |
+| `--tracking-uri` | variável de ambiente | Endereço do MLflow |
+| `--experiment-name` | `ecg_xai_quality` | Nome do experimento |
+
+A pasta de saída recebe os pesos, o relatório de classificação e a matriz de confusão. Executar o mesmo modelo novamente sobrescreve esses arquivos; o MLflow mantém uma cópia de cada execução.
